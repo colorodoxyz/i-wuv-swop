@@ -1,19 +1,20 @@
 # Lemonade (AMD's local AI server) from github:noamsto/nix-amd-ai: one
 # OpenAI-compatible endpoint on port 8000 for GPU and NPU models, routed on
 # the request's "model" field. Replaces the llama.cpp router
-# (llm/llama-cpp.nix, see git history); same port and model names.
+# (llm/llama-cpp.nix, see git history); same port.
 #
-#   qwen4-35b-a3b    -> ~/models/Qwen4-35B-A3B-GGUF  (iGPU, Vulkan llama.cpp)
+#   Qwen4-35B-A3B-Uncensored-GGUF-Q8_0 -> Hugging Face cache (iGPU, Vulkan llama.cpp)
 #   inkling-2-mini   -> ~/models/Inkling-2-Mini-GGUF (iGPU, Vulkan llama.cpp)
 #   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.cache by lemond-models)
 #
-# Voice (Lemonade Mobile's call button): whisper-v3-turbo-FLM (NPU) transcribes
-# over the realtime WebSocket (:9000/realtime), kokoro-v1 (CPU; Lemonade has no
-# NPU TTS) speaks via /v1/audio/speech. whisper.cpp's NPU backend is Windows-only.
+# Inkling is read in place from ~/models (extra_models_dir) and shows up as
+# extra.<name>; its short name above is a lemonade alias set by lemond-init.
+# All models load on first request, not at boot, and aren't pinned.
 #
-# The GPU models are read in place from ~/models (extra_models_dir) and show
-# up as extra.<name>; the short names above are lemonade aliases set by
-# lemond-init. They load on first request, not at boot, and aren't pinned.
+# Downloaded models that aren't declared here (whisper, kokoro, Flux, ...) stay
+# listed, and load if a client asks for them by name. Voice calls in Lemonade
+# Mobile need `lemonade load whisper-v3-turbo-FLM` first: the realtime WebSocket
+# errors instead of loading its ASR model on demand.
 #
 # Reachable on loopback, the LAN (enp97s0) and Tailscale (tailscale0); the
 # firewall opens :8000 on those two interfaces only (configuration.nix):
@@ -34,6 +35,7 @@
   inputs,
   system,
   lib,
+  pkgs,
   ...
 }: let
   port = 8000;
@@ -51,13 +53,18 @@
   # extra.<name> IDs lemonade assigns to ~/models (folder names, see
   # `lemonade list`), and the short names clients use.
   aliases = {
-    "qwen4-35b-a3b" = "extra.Qwen4-35B-A3B-GGUF";
     "inkling-2-mini" = "extra.Inkling-2-Mini-GGUF";
   };
 
   # Shared llama-server flags: 4 concurrent requests per model (subagents),
   # one KV cache shared between them.
   gpuArgs = "--parallel 4 --kv-unified";
+
+  # Updated MTP head for Qwen4, already in ~/models; linked into the Hugging Face
+  # cache under the commit that cache's refs/main names.
+  mtpHead = "mtp-Qwen4-35B-A3B-Q8_0.gguf";
+  mtpSnapshots = "/home/peenar/.cache/huggingface/hub/models--ggml-org--Qwen4-35B-A3B-GGUF/snapshots";
+  mtpSnapshot = "${mtpSnapshots}/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11";
 in {
   imports = [inputs.nix-amd-ai.nixosModules.default];
 
@@ -95,7 +102,12 @@ in {
       ];
 
       settings = {
-        extra_models_dir = "/home/peenar/models";
+        # Only the GGUFs listed here show up in Lemonade; ~/models holds others.
+        # Link files, not folders: the scan doesn't follow directory symlinks.
+        extra_models_dir = "${pkgs.linkFarm "lemonade-models" (lib.genAttrs [
+          "Inkling-2-Mini-GGUF/Inkling-2-Mini-NVFP4.gguf"
+          "Inkling-2-Mini-GGUF/mmproj-Inkling-2-Mini-Q8_0.gguf"
+        ] (f: "/home/peenar/models/${f}"))}";
         llamacpp.backend = "vulkan";
         max_loaded_models = -1; # both GPU models and the NPU model resident
         # Default "auto" is OS-assigned; pinned so the firewall rule for it
@@ -103,32 +115,50 @@ in {
         websocket_port = 9000;
       };
 
-      # Qwen3-Embedding: cognee's embeddings (llm/cognee.nix).
-      models = ["llama3.2-1b-FLM" "whisper-v3-turbo-FLM" "kokoro-v1" "Qwen3-Embedding-0.6B-GGUF"];
+      # cognee (llm/cognee.nix, disabled) also needs Qwen3-Embedding-0.6B-GGUF.
+      models = ["llama3.2-1b-FLM"];
 
       # Keys are lemonade's canonical IDs (`lemonade list`). Values carried
       # over from the old llama.cpp presets. mmproj files attach automatically.
       recipeOptions = {
-        ${aliases."qwen4-35b-a3b"} = {
+        ${aliases."inkling-2-mini"} = {
           # Explicit false: recipe_options.json merges keys, so dropping one
           # would leave the old pin in place.
-          pinned = false;
-          ctx_size = 131072;
-          # model card, thinking mode
-          llamacpp_args = "${gpuArgs} --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0";
-        };
-        ${aliases."inkling-2-mini"} = {
           pinned = false;
           ctx_size = 131072;
           # generation_config.json: temperature 1.0, no truncation
           llamacpp_args = "${gpuArgs} --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0";
         };
         # Pulled from Hugging Face (AtomicChat), used by the iOS app's chats and cognee.
-        # ~63 GB at 1M ctx: doesn't fit next to both models above at 128k.
-        "user.Qwen4-35B-A3B-Uncensored-GGUF-Q8_0".ctx_size = 1048576;
+        # ~63 GB at 1M ctx.
+        "user.Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
+          ctx_size = 1048576;
+          # Drafting 2 with the updated head (customModels below) is fastest for
+          # code: 68.8 t/s, vs 49.5 with MTP off. For prose, the GGUF's built-in
+          # head at 1 is faster.
+          llamacpp_args = "--spec-type draft-mtp --spec-draft-n-max 2";
+        };
+      };
+
+      # This GGUF's built-in MTP head predates Qwen's 2026-12-07 update, so draft
+      # with the updated one. Lemonade rejects -md in llamacpp_args and local
+      # paths here; the tmpfiles link below puts our copy in its cache.
+      customModels."Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
+        recipe = "llamacpp";
+        checkpoints = {
+          main = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF:Q8_0";
+          mmproj = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF:mmproj-Qwen4-35B-A3B-BF16.gguf";
+          draft = "ggml-org/Qwen4-35B-A3B-GGUF:${mtpHead}";
+        };
       };
     };
   };
+
+  systemd.tmpfiles.rules = [
+    "d ${mtpSnapshots} 0755 peenar users -"
+    "d ${mtpSnapshot} 0755 peenar users -"
+    "L ${mtpSnapshot}/${mtpHead} - peenar users - /home/peenar/models/Qwen4-35B-A3B-GGUF/${mtpHead}"
+  ];
 
   # sops-nix decrypts in an activation script, which runs before units are
   # (re)started, so the env file exists by the time these start.
@@ -148,12 +178,12 @@ in {
     }
   '';
 
-  # Keep the old model names working and preload the NPU whisper. Type=simple
-  # so nixos-rebuild doesn't wait for the load. Aliases persist in
-  # ~/.cache/lemonade, so each one is replaced rather than added. Aliases are
-  # /internal/*, so this needs the admin key.
+  # Keep the old model names working. Type=simple so nixos-rebuild doesn't wait
+  # for lemond to answer. Aliases persist in ~/.cache/lemonade, so each one is
+  # replaced rather than added. Aliases are /internal/*, so this needs the
+  # admin key.
   systemd.services.lemond-init = {
-    description = "Lemonade model aliases and preload";
+    description = "Lemonade model aliases";
     after = ["lemond.service"];
     requires = ["lemond.service"];
     wantedBy = ["multi-user.target"];
@@ -177,8 +207,6 @@ in {
           lemonade alias add ${alias} ${target} || rc=1
         '')
         aliases)}
-      # The realtime WebSocket errors instead of loading its ASR model on demand.
-      lemonade load whisper-v3-turbo-FLM || rc=1
       exit $rc
     '';
   };
