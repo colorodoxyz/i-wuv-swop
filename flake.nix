@@ -91,6 +91,7 @@
                 imports = [
                   ./home-manager/home.nix
                   ./home-manager/waybar.nix
+                  ./home-manager/opencode.nix
                 ];
               };
             };
