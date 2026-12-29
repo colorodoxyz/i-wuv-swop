@@ -5,7 +5,8 @@
 #
 #   Qwen4-35B-A3B-Uncensored-GGUF-Q8_0 -> Hugging Face cache (iGPU, Vulkan llama.cpp)
 #   inkling-2-mini   -> ~/models/Inkling-2-Mini-GGUF (iGPU, Vulkan llama.cpp)
-#   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.cache by lemond-models)
+#   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.config/flm by lemond-models)
+#   gpt-oss-sg-20b-FLM -> same; GPT-OSS-Safeguard, judges content against a policy
 #
 # Inkling is read in place from ~/models (extra_models_dir) and shows up as
 # extra.<name>; its short name above is a lemonade alias set by lemond-init.
@@ -116,7 +117,7 @@ in {
       };
 
       # cognee (llm/cognee.nix, disabled) also needs Qwen3-Embedding-0.6B-GGUF.
-      models = ["llama3.2-1b-FLM"];
+      models = ["llama3.2-1b-FLM" "gpt-oss-sg-20b-FLM"];
 
       # Keys are lemonade's canonical IDs (`lemonade list`). Values carried
       # over from the old llama.cpp presets. mmproj files attach automatically.

@@ -18,6 +18,9 @@
       url = "github:sadjow/claude-code-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    opencode = {
+      url = "github:anomalyco/opencode";
+    };
 
     sops-nix = {
       url = "github:Mic92/sops-nix";
@@ -42,6 +45,7 @@
     sops-nix,
     home-manager,
     cc,
+    opencode,
     ...
   }: {
     nixosConfigurations = {
@@ -92,8 +96,7 @@
             };
           }
           (import ./overlays.nix {
-            inherit cc;
-            inherit (specialArgs) pkgs-unstable;
+            inherit cc opencode;
           })
         ];
       };
