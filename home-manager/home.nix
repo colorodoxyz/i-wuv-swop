@@ -177,7 +177,6 @@
         treetrim = "cd /home/peenar/lt-nix/";
         workup = "cd ~/workspace/";
         tailup = "sudo tailscale up --accept-routes";
-        piaUp = "sudo sh -c 'PIA_USER=$(cat ${config.sops.secrets.pia_user.path}) PIA_PASS=$(cat ${config.sops.secrets.pia_pass.path}) ~peenar/manual-connections/run_setup.sh'";
       };
       enableCompletion = true;
       autosuggestion.enable = true;
