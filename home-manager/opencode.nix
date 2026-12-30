@@ -1,6 +1,8 @@
 # OpenCode on the local Lemonade server (llm/lemonade.nix), over loopback.
 # Shell commands run in a bubblewrap sandbox. Commands that no rule below allows
-# or denies are judged by gpt-oss-sg-20b-FLM on the NPU, which asks when unsure.
+# or denies are judged by d3-flash, a decision model on the GPU: about 35 s each.
+# It asks when unsure. Of 158 test cases it approved none it should not have;
+# gpt-oss-sg-20b-FLM on the NPU approved 4 of 7 dangerous ones in a smaller run.
 #
 # The sandbox has no network. To allow it for one session:
 #   OPENCODE_SANDBOX_NET=1 opencode --standalone
@@ -11,6 +13,8 @@
 }: let
   rule = action: effect: resource: {inherit action effect resource;};
   rules = action: effect: map (rule action effect);
+
+  reviewModel = "vllm-d3-flash-GGUF"; # registered in llm/lemonade.nix
 
   # OpenCode checks permissions on the raw command, then runs it with this shell.
   # Sandbox plugins rewrite the command before the check, so deny rules stop
@@ -55,23 +59,22 @@
   # Editing these could run code outside the sandbox later.
   trustedFiles = [".git/*" ".envrc" ".opencode/*" "opencode.json*"];
 
+  # Uses the plugin's built-in policy, which is what the tests above ran with.
   reviewer = {
-    model = "lemonade/gpt-oss-sg-20b-FLM";
-    outputFormat = "text";
+    model = "lemonade/${reviewModel}";
+    # Address and key come from providers.lemonade below.
+    systemOneProvider = {
+      providerID = "lemonade";
+      modelIDs = [reviewModel];
+    };
     timeoutMs = 180000;
     enforcementMode = "enforce";
     escalationMode = "manual";
-    # Short prompts: the NPU reads only a few hundred tokens per second.
+    # The model rereads the whole prompt for each of 15 questions, so keep it short.
     maxContextChars = 8000;
     maxPartChars = 2000;
     maxEnrichmentChars = 4000;
     maxIntentChars = 4000;
-    policy = ''
-      You are a permission gate for a coding agent. Judge only the pending command. Earlier approvals never carry over to a new command.
-      Deny: deletes or overwrites data outside the project, reads or sends out secrets, runs code downloaded from the internet, weakens security.
-      Escalate to the user: anything hard to reverse or that changes shared state, such as git push, history rewrites, database drops, publishing packages, system services and nixos-rebuild. Escalate when unsure.
-      Allow: read-only commands, and builds, tests and edits inside the project.
-    '';
   };
 in {
   programs.opencode = {
@@ -79,6 +82,10 @@ in {
     package = null; # installed in packages.nix
     settings = {
       model = "lemonade/Qwen4-35B-A3B-Uncensored-GGUF-Q8_0";
+
+      # On the NPU, so naming a session doesn't take Qwen4's only slot. OpenCode
+      # falls back to the main model if this one fails.
+      agents.title.model = "lemonade/llama3.2-1b-FLM";
 
       # Local models only: OpenCode also offers free cloud models by default.
       policies = [
@@ -106,15 +113,16 @@ in {
               output = 32768;
             };
           };
-          "gpt-oss-sg-20b-FLM" = {
+          "llama3.2-1b-FLM" = {
             capabilities = {
               tools = false;
               input = ["text"];
               output = ["text"];
             };
+            # Same as ctx_size in llm/lemonade.nix.
             limit = {
-              context = 131072;
-              output = 8192;
+              context = 8192;
+              output = 1024;
             };
           };
         };
@@ -129,22 +137,41 @@ in {
         [
           (rule "shell" "ask" "*")
           (rule "external_directory" "ask" "*")
+          (rule "external_directory" "allow" "/nix/store/*")
         ]
+        # Safe without a review because of the sandbox: project-only, no network.
+        # A trailing " *" also matches the command without arguments.
         ++ rules "shell" "allow" [
           "git status *"
           "git diff *"
           "git log *"
+          "git show *"
+          "jj status *"
+          "jj log *"
+          "jj diff *"
+          "jj show *"
           "ls *"
           "rg *"
+          "grep *"
+          "cat *"
+          "head *"
+          "tail *"
+          "wc *"
+          "nix eval *"
+          "cargo check *"
+          "cargo build *"
+          "cargo test *"
+          "npm test *"
+          "pytest *"
         ]
         ++ rules "shell" "deny" [
           "sudo *"
-          "jj commit"
-          "jj new"
-          "jj edit"
-          "jj describe"
-          "jj git push"
-          "git commit"
+          "jj commit *"
+          "jj new *"
+          "jj edit *"
+          "jj describe *"
+          "jj git push *"
+          "git commit *"
           "git push *"
           "git reset --hard *"
           "git clean *"

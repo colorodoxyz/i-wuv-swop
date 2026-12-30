@@ -5,8 +5,12 @@
 #
 #   Qwen4-35B-A3B-Uncensored-GGUF-Q8_0 -> Hugging Face cache (iGPU, Vulkan llama.cpp)
 #   inkling-2-mini   -> ~/models/Inkling-2-Mini-GGUF (iGPU, Vulkan llama.cpp)
-#   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.config/flm by lemond-models)
+#   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.config/flm by lemond-models);
+#                       names OpenCode's sessions
+#   embed-gemma-300m-FLM -> same; cognee's embeddings (llm/cognee.nix)
 #   gpt-oss-sg-20b-FLM -> same; GPT-OSS-Safeguard, judges content against a policy
+#   vllm-d3-flash-GGUF -> Hugging Face cache (iGPU); decision model that reviews
+#                         OpenCode's commands (home-manager/opencode.nix)
 #
 # Inkling is read in place from ~/models (extra_models_dir) and shows up as
 # extra.<name>; its short name above is a lemonade alias set by lemond-init.
@@ -116,8 +120,7 @@ in {
         websocket_port = 9000;
       };
 
-      # cognee (llm/cognee.nix, disabled) also needs Qwen3-Embedding-0.6B-GGUF.
-      models = ["llama3.2-1b-FLM" "gpt-oss-sg-20b-FLM"];
+      models = ["llama3.2-1b-FLM" "gpt-oss-sg-20b-FLM" "embed-gemma-300m-FLM"];
 
       # Keys are lemonade's canonical IDs (`lemonade list`). Values carried
       # over from the old llama.cpp presets. mmproj files attach automatically.
@@ -130,6 +133,8 @@ in {
           # generation_config.json: temperature 1.0, no truncation
           llamacpp_args = "${gpuArgs} --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0";
         };
+        # Lemonade's automatic size is 131072, which takes 5.6 GiB instead of 2.7.
+        "builtin.llama3.2-1b-FLM".ctx_size = 8192;
         # Pulled from Hugging Face (AtomicChat), used by the iOS app's chats and cognee.
         # ~63 GB at 1M ctx.
         "user.Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
@@ -139,6 +144,18 @@ in {
           # head at 1 is faster.
           llamacpp_args = "--spec-type draft-mtp --spec-draft-n-max 2";
         };
+        # Decision models need the whole prompt in one physical batch (-ub), and
+        # 4 questions run at once, so the context must hold 4 prompts.
+        "user.vllm-d3-flash-GGUF" = {
+          ctx_size = 65536;
+          llamacpp_args = "--parallel 4 -b 16384 -ub 16384";
+        };
+      };
+
+      customModels."vllm-d3-flash-GGUF" = {
+        recipe = "llamacpp";
+        checkpoints.main = "ggml-org/vllm-d3-flash-GGUF:vllm-d3-flash-Q8_0.gguf";
+        labels = ["classification" "systemone"];
       };
 
       # This GGUF's built-in MTP head predates Qwen's 2026-12-07 update, so draft

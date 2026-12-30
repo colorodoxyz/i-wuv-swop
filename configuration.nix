@@ -13,7 +13,7 @@
     ./llm/vllm-container.nix
     ./llm/vllm-native.nix
     ./llm/lemonade.nix
-    #./llm/cognee.nix
+    ./llm/cognee.nix
   ];
 
   # This will add each flake input as a registry
@@ -63,12 +63,13 @@
       iptables -A INPUT -m pkttype --pkt-type multicast -j ACCEPT
       iptables -I INPUT -p udp -m udp --match multiport --dports 1990,2021 -j ACCEPT
     '';
-    # Lemonade (llm/lemonade.nix, API-key protected): wired LAN and the
-    # tailnet only; Wi-Fi and the second NIC stay closed. 8000 is the API,
-    # 9000 the realtime-transcription WebSocket (voice calls).
+    # Lemonade (llm/lemonade.nix, API-key protected) and cognee (llm/cognee.nix,
+    # password protected): wired LAN and the tailnet only; Wi-Fi and the second
+    # NIC stay closed. 8000 is Lemonade's API, 9000 its realtime-transcription
+    # WebSocket (voice calls), 8300 cognee.
     firewall.interfaces = {
-      enp97s0.allowedTCPPorts = [8000 9000];
-      tailscale0.allowedTCPPorts = [8000 9000];
+      enp97s0.allowedTCPPorts = [8000 8300 9000];
+      tailscale0.allowedTCPPorts = [8000 8300 9000];
     };
   };
 
