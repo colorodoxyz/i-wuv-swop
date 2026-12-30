@@ -21,7 +21,6 @@
     with pkgs;
       [
         claude-code
-        opencode
         tree-sitter
         tmux
         lftp

@@ -91,8 +91,13 @@
                 imports = [
                   ./home-manager/home.nix
                   ./home-manager/waybar.nix
-                  ./home-manager/opencode.nix
+                  ./home-manager/strix-client.nix
                 ];
+                programs.strix-client = {
+                  host = "127.0.0.1";
+                  lemonadeKeyFile = "/run/secrets/lemonade_api_key";
+                  cogneePasswordFile = "/run/secrets/cognee_default_password";
+                };
               };
             };
           }

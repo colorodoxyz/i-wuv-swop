@@ -10,7 +10,7 @@
 #   embed-gemma-300m-FLM -> same; cognee's embeddings (llm/cognee.nix)
 #   gpt-oss-sg-20b-FLM -> same; GPT-OSS-Safeguard, judges content against a policy
 #   vllm-d3-flash-GGUF -> Hugging Face cache (iGPU); decision model that reviews
-#                         OpenCode's commands (home-manager/opencode.nix)
+#                         OpenCode's commands (home-manager/strix-client.nix)
 #
 # Inkling is read in place from ~/models (extra_models_dir) and shows up as
 # extra.<name>; its short name above is a lemonade alias set by lemond-init.

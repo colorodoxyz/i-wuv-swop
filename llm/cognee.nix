@@ -4,11 +4,8 @@
 #   LLM         Qwen4-35B-A3B-Uncensored-GGUF-Q8_0  (shared with the iOS app's chats)
 #   embeddings  embed-gemma-300m-FLM  (Lemonade on the NPU, 768 dims)
 #
-# Everyday use, with the notes command (llm/notes.sh, which also runs on clients):
-#   notes add FILE...     store files; indexing continues in the background
-#   notes find "words"    matching passages (embeddings only)
-#   notes ask "question"  answer written by Qwen4 from the stored notes
-#   notes status          whether indexing is running, done or failed
+# Everyday use: the notes command (home-manager/strix-client.nix), here and on
+# clients.
 #
 # Changing the embedding model means adding every document again: vectors from
 # different models can't be compared.
@@ -26,22 +23,10 @@
 #
 # Storage: /var/lib/cognee (SQLite + LanceDB + Kuzu, file-based).
 # Service: docker-cognee.service   Logs: journalctl -u docker-cognee -f
-{
-  config,
-  pkgs,
-  ...
-}: let
+{config, ...}: let
   lemonade = "http://127.0.0.1:8000/v1";
   port = 8301; # Lemonade spawns its backends on 8001 and up
-
-  notes = pkgs.writeShellApplication {
-    name = "notes";
-    runtimeInputs = [pkgs.curl pkgs.jq];
-    text = builtins.readFile ./notes.sh;
-  };
 in {
-  environment.systemPackages = [notes];
-
   services.nginx = {
     enable = true;
     virtualHosts.cognee = {
