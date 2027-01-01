@@ -3,7 +3,7 @@
 # the request's "model" field. Replaces the llama.cpp router
 # (llm/llama-cpp.nix, see git history); same port.
 #
-#   Qwen4-35B-A3B-Uncensored-GGUF-Q8_0 -> Hugging Face cache (iGPU, Vulkan llama.cpp)
+#   Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom -> ~/models (iGPU, AMD Loom); text only
 #   inkling-2-mini   -> ~/models/Inkling-2-Mini-GGUF (iGPU, Vulkan llama.cpp)
 #   llama3.2-1b-FLM  -> NPU via FastFlowLM (pulled into ~/.config/flm by lemond-models);
 #                       names OpenCode's sessions
@@ -65,11 +65,13 @@
   # one KV cache shared between them.
   gpuArgs = "--parallel 4 --kv-unified";
 
-  # Updated MTP head for Qwen4, already in ~/models; linked into the Hugging Face
-  # cache under the commit that cache's refs/main names.
-  mtpHead = "mtp-Qwen4-35B-A3B-Q8_0.gguf";
-  mtpSnapshots = "/home/peenar/.cache/huggingface/hub/models--ggml-org--Qwen4-35B-A3B-GGUF/snapshots";
-  mtpSnapshot = "${mtpSnapshots}/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11";
+  # Loom package for AtomicChat's uncensored Muse Q4_K_M, built 2027-01-01 with
+  # github.com/loom-fun/loom-skills (port.sh, then build.py --devices strix-halo
+  # --context 1048576) from the GGUF in the Hugging Face cache, which it links
+  # to. Lemonade downloads packages it can't find; Hugging
+  # Face forbids "--" in names, so this one can never match someone else's.
+  museLoom = "strix--local/Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-loom";
+  museLoomCache = "models--${lib.replaceStrings ["/"] ["--"] museLoom}";
 in {
   imports = [inputs.nix-amd-ai.nixosModules.default];
 
@@ -109,10 +111,16 @@ in {
       settings = {
         # Only the GGUFs listed here show up in Lemonade; ~/models holds others.
         # Link files, not folders: the scan doesn't follow directory symlinks.
+        # The Loom package is laid out as a Hugging Face cache entry, the only form
+        # Lemonade reads it in.
         extra_models_dir = "${pkgs.linkFarm "lemonade-models" (lib.genAttrs [
-          "Inkling-2-Mini-GGUF/Inkling-2-Mini-NVFP4.gguf"
-          "Inkling-2-Mini-GGUF/mmproj-Inkling-2-Mini-Q8_0.gguf"
-        ] (f: "/home/peenar/models/${f}"))}";
+            "Inkling-2-Mini-GGUF/Inkling-2-Mini-NVFP4.gguf"
+            "Inkling-2-Mini-GGUF/mmproj-Inkling-2-Mini-Q8_0.gguf"
+          ] (f: "/home/peenar/models/${f}")
+          // {
+            "${museLoomCache}/refs/main" = pkgs.writeText "main" "local";
+            "${museLoomCache}/snapshots/local" = "/home/peenar/models/Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-loom";
+          })}";
         llamacpp.backend = "vulkan";
         max_loaded_models = -1; # both GPU models and the NPU model resident
         # Default "auto" is OS-assigned; pinned so the firewall rule for it
@@ -135,15 +143,6 @@ in {
         };
         # Lemonade's automatic size is 131072, which takes 5.6 GiB instead of 2.7.
         "builtin.llama3.2-1b-FLM".ctx_size = 8192;
-        # Pulled from Hugging Face (AtomicChat), used by the iOS app's chats and cognee.
-        # ~63 GB at 1M ctx.
-        "user.Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
-          ctx_size = 1048576;
-          # Drafting 2 with the updated head (customModels below) is fastest for
-          # code: 68.8 t/s, vs 49.5 with MTP off. For prose, the GGUF's built-in
-          # head at 1 is faster.
-          llamacpp_args = "--spec-type draft-mtp --spec-draft-n-max 2";
-        };
         # Decision models need the whole prompt in one physical batch (-ub), and
         # 4 questions run at once, so the context must hold 4 prompts.
         "user.vllm-d3-flash-GGUF" = {
@@ -158,25 +157,18 @@ in {
         labels = ["classification" "systemone"];
       };
 
-      # This GGUF's built-in MTP head predates Qwen's 2026-12-07 update, so draft
-      # with the updated one. Lemonade rejects -md in llamacpp_args and local
-      # paths here; the tmpfiles link below puts our copy in its cache.
-      customModels."Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
-        recipe = "llamacpp";
-        checkpoints = {
-          main = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF:Q8_0";
-          mmproj = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF:mmproj-Qwen4-35B-A3B-BF16.gguf";
-          draft = "ggml-org/Qwen4-35B-A3B-GGUF:${mtpHead}";
-        };
+      # Used by OpenCode, the iOS app's chats and cognee. 1M ctx, 4 requests at
+      # once. It keeps the last 4 chats: ~25 GB plus 72 KiB per token. The package's
+      # info.json caps that at 97 GB, which leaves room for vllm-d3-flash; a chat
+      # past ~1.03M tokens is refused. Code / prose / reading a 28K prompt, t/s:
+      # 39.9 / 23.9 / 647. The Q6_K package next to it in ~/models: 31.6 / 17.6 / 627.
+      customModels."Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom" = {
+        recipe = "loom";
+        checkpoints.main = museLoom;
+        labels = ["chat" "tool-calling" "reasoning" "dflash"];
       };
     };
   };
-
-  systemd.tmpfiles.rules = [
-    "d ${mtpSnapshots} 0755 peenar users -"
-    "d ${mtpSnapshot} 0755 peenar users -"
-    "L ${mtpSnapshot}/${mtpHead} - peenar users - /home/peenar/models/Qwen4-35B-A3B-GGUF/${mtpHead}"
-  ];
 
   # sops-nix decrypts in an activation script, which runs before units are
   # (re)started, so the env file exists by the time these start.

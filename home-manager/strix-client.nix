@@ -28,7 +28,7 @@
 # Notes (stored in cognee on strix, shared by every machine):
 #   notes add FILE...     store files; indexing continues in the background
 #   notes find "words"    matching passages (embeddings only)
-#   notes ask "question"  answer written by Qwen4 from the stored notes
+#   notes ask "question"  answer written by Muse Glimmer from the stored notes
 #   notes status          whether indexing is running, done or failed
 {
   config,
@@ -190,9 +190,9 @@ in {
     '';
 
     settings = {
-      model = "lemonade/Qwen4-35B-A3B-Uncensored-GGUF-Q8_0";
+      model = "lemonade/Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom";
 
-      # On the NPU, so naming a session doesn't take Qwen4's only slot. OpenCode
+      # On the NPU, so naming a session doesn't slow Muse down. OpenCode
       # falls back to the main model if this one fails.
       agents.title.model = "lemonade/llama3.2-1b-FLM";
 
@@ -210,10 +210,10 @@ in {
           apiKey = "{file:${cfg.lemonadeKeyFile}}";
         };
         models = {
-          "Qwen4-35B-A3B-Uncensored-GGUF-Q8_0" = {
+          "Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom" = {
             capabilities = {
               tools = true;
-              input = ["text" "image"];
+              input = ["text"];
               output = ["text"];
             };
             # Lemonade loads it with 1M; compact earlier, long prompts are slow.

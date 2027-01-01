@@ -1,7 +1,7 @@
 # cognee (github.com/topoteretes/cognee): graph + vector memory with
 # add/cognify/search and remember/recall APIs, running on Lemonade's models:
 #
-#   LLM         Qwen4-35B-A3B-Uncensored-GGUF-Q8_0  (shared with the iOS app's chats)
+#   LLM         Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom  (shared with the iOS app's chats)
 #   embeddings  embed-gemma-300m-FLM  (Lemonade on the NPU, 768 dims)
 #
 # Everyday use: the notes command (home-manager/strix-client.nix), here and on
@@ -62,14 +62,15 @@ in {
       HF_HOME = "/cognee-storage/hf"; # tokenizer cache survives restarts
 
       LLM_PROVIDER = "custom";
-      LLM_MODEL = "openai/Qwen4-35B-A3B-Uncensored-GGUF-Q8_0";
+      LLM_MODEL = "openai/Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M-Loom";
       LLM_ENDPOINT = lemonade;
-      # Without this, Qwen4 thinks at length about every piece of text it indexes.
-      LLM_ARGS = builtins.toJSON {extra_body.chat_template_kwargs.enable_thinking = false;};
-      # The check gives up after 30 s and fails the import, but Qwen4 takes about
-      # 50 s to load when it isn't in memory yet.
+      # Muse can't turn thinking off, and defaults to xhigh for every piece of
+      # text it indexes.
+      LLM_ARGS = builtins.toJSON {extra_body.chat_template_kwargs.reasoning_effort = "low";};
+      # The check gives up after 30 s and fails the import, but a model this size
+      # can take longer to load when it isn't in memory yet.
       COGNEE_SKIP_CONNECTION_TEST = "true";
-      LLM_MAX_CONCURRENT_REQUESTS = "1"; # Lemonade runs this model with --parallel 1
+      LLM_MAX_CONCURRENT_REQUESTS = "1"; # leaves the model's other slots to OpenCode and the iOS app
 
       EMBEDDING_PROVIDER = "openai_compatible";
       EMBEDDING_MODEL = "embed-gemma-300m-FLM";

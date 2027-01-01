@@ -163,7 +163,7 @@
   virtualisation.docker.enable = true;
 
   # Disabled in favour of llama.cpp, now served by Lemonade (llm/lemonade.nix,
-  # :8000): same Qwen4, ~2.6x faster decode on this box. Don't enable both at
+  # :8000): it decoded Qwen4 ~2.6x faster on this box. Don't enable both at
   # once; together they need more than the 123 GB of unified memory.
   services.vllm-rocm = {
     enable = false;
